@@ -22,6 +22,7 @@
 #include "sherpa-onnx/csrc/circular-buffer.h"
 #include "sherpa-onnx/csrc/display.h"
 #include "sherpa-onnx/csrc/file-utils.h"
+#include "sherpa-onnx/csrc/forced-aligner.h"
 #include "sherpa-onnx/csrc/keyword-spotter.h"
 #include "sherpa-onnx/csrc/macros.h"
 #include "sherpa-onnx/csrc/offline-diacritization.h"
@@ -51,6 +52,14 @@
 #endif
 
 #define SHERPA_ONNX_OR(x, y) (x ? x : y)
+
+// Copy a std::string to a new C string; the caller must delete[] it.
+static char *CopyString(const std::string &s) {
+  char *ans = new char[s.size() + 1];
+  std::copy(s.begin(), s.end(), ans);
+  ans[s.size()] = 0;
+  return ans;
+}
 
 const char *SherpaOnnxGetVersionStr() { return sherpa_onnx::GetVersionStr(); }
 const char *SherpaOnnxGetGitSha1() { return sherpa_onnx::GetGitSha1(); }
@@ -299,17 +308,11 @@ const SherpaOnnxOnlineRecognizerResult *SherpaOnnxGetOnlineStreamResult(
   memset(r, 0, sizeof(SherpaOnnxOnlineRecognizerResult));
 
   // copy text
-  char *pText = new char[text.size() + 1];
-  std::copy(text.begin(), text.end(), pText);
-  pText[text.size()] = 0;
-  r->text = pText;
+  r->text = CopyString(text);
 
   // copy json
   std::string json = result.AsJsonString();
-  char *pJson = new char[json.size() + 1];
-  std::copy(json.begin(), json.end(), pJson);
-  pJson[json.size()] = 0;
-  r->json = pJson;
+  r->json = CopyString(json);
 
   // copy tokens
   auto count = result.tokens.size();
@@ -370,10 +373,7 @@ const char *SherpaOnnxGetOnlineStreamResultAsJson(
   sherpa_onnx::OnlineRecognizerResult result =
       recognizer->impl->GetResult(stream->impl.get());
   std::string json = result.AsJsonString();
-  char *pJson = new char[json.size() + 1];
-  std::copy(json.begin(), json.end(), pJson);
-  pJson[json.size()] = 0;
-  return pJson;
+  return CopyString(json);
 }
 
 void SherpaOnnxDestroyOnlineStreamResultJson(const char *s) {
@@ -813,38 +813,23 @@ const SherpaOnnxOfflineRecognizerResult *SherpaOnnxGetOfflineStreamResult(
   auto r = new SherpaOnnxOfflineRecognizerResult;
   memset(r, 0, sizeof(SherpaOnnxOfflineRecognizerResult));
 
-  char *pText = new char[text.size() + 1];
-  std::copy(text.begin(), text.end(), pText);
-  pText[text.size()] = 0;
-  r->text = pText;
+  r->text = CopyString(text);
 
   // lang
   const auto &lang = result.lang;
-  char *c_lang = new char[lang.size() + 1];
-  std::copy(lang.begin(), lang.end(), c_lang);
-  c_lang[lang.size()] = '\0';
-  r->lang = c_lang;
+  r->lang = CopyString(lang);
 
   // emotion
   const auto &emotion = result.emotion;
-  char *c_emotion = new char[emotion.size() + 1];
-  std::copy(emotion.begin(), emotion.end(), c_emotion);
-  c_emotion[emotion.size()] = '\0';
-  r->emotion = c_emotion;
+  r->emotion = CopyString(emotion);
 
   // event
   const auto &event = result.event;
-  char *c_event = new char[event.size() + 1];
-  std::copy(event.begin(), event.end(), c_event);
-  c_event[event.size()] = '\0';
-  r->event = c_event;
+  r->event = CopyString(event);
 
   // copy json
   std::string json = result.AsJsonString();
-  char *pJson = new char[json.size() + 1];
-  std::copy(json.begin(), json.end(), pJson);
-  pJson[json.size()] = 0;
-  r->json = pJson;
+  r->json = CopyString(json);
 
   // copy tokens
   auto count = result.tokens.size();
@@ -973,10 +958,7 @@ const char *SherpaOnnxGetOfflineStreamResultAsJson(
   const sherpa_onnx::OfflineRecognitionResult &result =
       stream->impl->GetResult();
   std::string json = result.AsJsonString();
-  char *pJson = new char[json.size() + 1];
-  std::copy(json.begin(), json.end(), pJson);
-  pJson[json.size()] = 0;
-  return pJson;
+  return CopyString(json);
 }
 
 void SherpaOnnxDestroyOfflineStreamResultJson(const char *s) {
@@ -1152,17 +1134,11 @@ const SherpaOnnxKeywordResult *SherpaOnnxGetKeywordResult(
   r->start_time = result.start_time;
 
   // copy keyword
-  char *pKeyword = new char[keyword.size() + 1];
-  std::copy(keyword.begin(), keyword.end(), pKeyword);
-  pKeyword[keyword.size()] = 0;
-  r->keyword = pKeyword;
+  r->keyword = CopyString(keyword);
 
   // copy json
   std::string json = result.AsJsonString();
-  char *pJson = new char[json.size() + 1];
-  std::copy(json.begin(), json.end(), pJson);
-  pJson[json.size()] = 0;
-  r->json = pJson;
+  r->json = CopyString(json);
 
   // copy tokens
   auto count = result.tokens.size();
@@ -1224,10 +1200,7 @@ const char *SherpaOnnxGetKeywordResultAsJson(
       spotter->impl->GetResult(stream->impl.get());
 
   std::string json = result.AsJsonString();
-  char *pJson = new char[json.size() + 1];
-  std::copy(json.begin(), json.end(), pJson);
-  pJson[json.size()] = 0;
-  return pJson;
+  return CopyString(json);
 }
 
 void SherpaOnnxFreeKeywordResultJson(const char *s) {
@@ -1262,7 +1235,7 @@ void SherpaOnnxCircularBufferPush(const SherpaOnnxCircularBuffer *buffer,
 }
 
 const float *SherpaOnnxCircularBufferGet(const SherpaOnnxCircularBuffer *buffer,
-                                         int32_t start_index, int32_t n) {
+                                         int64_t start_index, int32_t n) {
   if (!buffer) return nullptr;
   std::vector<float> v = buffer->impl->Get(start_index, n);
 
@@ -1291,7 +1264,7 @@ int32_t SherpaOnnxCircularBufferSize(const SherpaOnnxCircularBuffer *buffer) {
   return buffer->impl->Size();
 }
 
-int32_t SherpaOnnxCircularBufferHead(const SherpaOnnxCircularBuffer *buffer) {
+int64_t SherpaOnnxCircularBufferHead(const SherpaOnnxCircularBuffer *buffer) {
   if (!buffer) return 0;
   return buffer->impl->Head();
 }
@@ -1562,6 +1535,8 @@ static sherpa_onnx::OfflineTtsConfig GetOfflineTtsConfig(
       SHERPA_ONNX_OR(config->model.kitten.data_dir, "");
   tts_config.model.kitten.length_scale =
       SHERPA_ONNX_OR(config->model.kitten.length_scale, 1.0);
+  tts_config.model.kitten.lexicon =
+      SHERPA_ONNX_OR(config->model.kitten.lexicon, "");
 
   // zipvoice
   tts_config.model.zipvoice.tokens =
@@ -1681,6 +1656,16 @@ int32_t SherpaOnnxOfflineTtsNumSpeakers(const SherpaOnnxOfflineTts *tts) {
   return tts->impl->NumSpeakers();
 }
 
+const char *SherpaOnnxOfflineTtsLang(const SherpaOnnxOfflineTts *tts) {
+  std::string lang = tts->impl->Lang();
+  return CopyString(lang);
+}
+
+void SherpaOnnxDestroyOfflineTtsLang(const char *s) {
+  if (!s) return;
+  delete[] s;
+}
+
 static const SherpaOnnxGeneratedAudio *SherpaOnnxOfflineTtsGenerateInternal(
     const SherpaOnnxOfflineTts *tts, const char *text, int32_t sid, float speed,
     std::function<int32_t(const float *, int32_t, float)> callback) {
@@ -1707,10 +1692,39 @@ static const SherpaOnnxGeneratedAudio *SherpaOnnxOfflineTtsGenerateInternal(
   return ans;
 }
 
+// Sentence lengths must all be > 0: a non-positive n makes p + n a reversed
+// range, which is undefined behavior in the vector range constructor below.
+static bool ValidateSentenceLens(const int32_t *lens, int32_t num_sentences,
+                                 const char *name) {
+  for (int32_t i = 0; i != num_sentences; ++i) {
+    if (lens[i] <= 0) {
+      SHERPA_ONNX_LOGE("%s_lens[%d] = %d. It must be > 0", name, i, lens[i]);
+      return false;
+    }
+  }
+  return true;
+}
+
 static const SherpaOnnxGeneratedAudio *SherpaOnnxOfflineTtsGenerateInternal(
     const SherpaOnnxOfflineTts *tts, const char *text,
     const SherpaOnnxGenerationConfig *config,
     std::function<int32_t(const float *, int32_t, float)> callback) {
+  // phoneme_codepoints and tokens are mutually exclusive. Validate them
+  // before doing any work. Neither being set is fine: the caller may rely on
+  // text plus a lexicon.
+  bool has_phoneme_codepoints = config->phoneme_codepoints &&
+                                config->phoneme_codepoints_lens &&
+                                config->phoneme_codepoints_num_sentences > 0;
+  bool has_tokens =
+      config->tokens && config->tokens_lens && config->tokens_num_sentences > 0;
+
+  if (has_phoneme_codepoints && has_tokens) {
+    SHERPA_ONNX_LOGE(
+        "Both phoneme_codepoints and tokens are given. Please set only one of "
+        "them.");
+    return nullptr;
+  }
+
   sherpa_onnx::GenerationConfig cfg;
   if (config->reference_audio) {
     if (config->reference_audio_len <= 0) {
@@ -1743,6 +1757,45 @@ static const SherpaOnnxGeneratedAudio *SherpaOnnxOfflineTtsGenerateInternal(
     } catch (const nlohmann::json::parse_error &e) {
       SHERPA_ONNX_LOGE("Failed to parse extra JSON: '%s'", e.what());
       SHERPA_ONNX_LOGE("Ignore the extra opt");
+    }
+  }
+
+  // phoneme_codepoints and tokens are flattened; unflatten them here.
+  if (has_phoneme_codepoints) {
+    if (!ValidateSentenceLens(config->phoneme_codepoints_lens,
+                              config->phoneme_codepoints_num_sentences,
+                              "phoneme_codepoints")) {
+      return nullptr;
+    }
+
+    cfg.phoneme_codepoints.reserve(config->phoneme_codepoints_num_sentences);
+    const int32_t *p = config->phoneme_codepoints;
+    for (int32_t i = 0; i != config->phoneme_codepoints_num_sentences; ++i) {
+      int32_t n = config->phoneme_codepoints_lens[i];
+      cfg.phoneme_codepoints.emplace_back(p, p + n);
+      p += n;
+    }
+  }
+
+  if (has_tokens) {
+    if (!ValidateSentenceLens(config->tokens_lens,
+                              config->tokens_num_sentences, "tokens")) {
+      return nullptr;
+    }
+
+    cfg.tokens.reserve(config->tokens_num_sentences);
+    const char *const *p = config->tokens;
+    for (int32_t i = 0; i != config->tokens_num_sentences; ++i) {
+      int32_t n = config->tokens_lens[i];
+      std::vector<std::string> sentence;
+      sentence.reserve(n);
+      for (int32_t k = 0; k != n; ++k) {
+        // A C caller may legitimately pass a NULL entry here; constructing
+        // std::string from nullptr is undefined behaviour.
+        sentence.emplace_back(p[k] != nullptr ? p[k] : "");
+      }
+      cfg.tokens.push_back(std::move(sentence));
+      p += n;
     }
   }
 
@@ -2000,6 +2053,16 @@ int32_t SherpaOnnxOfflineTtsNumSpeakers(const SherpaOnnxOfflineTts *tts) {
   return 0;
 }
 
+const char *SherpaOnnxOfflineTtsLang(const SherpaOnnxOfflineTts *tts) {
+  SHERPA_ONNX_LOGE("TTS is not enabled. Please rebuild sherpa-onnx");
+  return CopyString("");
+}
+
+void SherpaOnnxDestroyOfflineTtsLang(const char *s) {
+  if (!s) return;
+  delete[] s;
+}
+
 const SherpaOnnxGeneratedAudio *SherpaOnnxOfflineTtsGenerate(
     const SherpaOnnxOfflineTts *tts, const char *text, int32_t sid,
     float speed) {
@@ -2246,12 +2309,9 @@ SherpaOnnxSpokenLanguageIdentificationCompute(
     const SherpaOnnxSpokenLanguageIdentification *slid,
     const SherpaOnnxOfflineStream *s) {
   std::string lang = slid->impl->Compute(s->impl.get());
-  char *c_lang = new char[lang.size() + 1];
-  std::copy(lang.begin(), lang.end(), c_lang);
-  c_lang[lang.size()] = '\0';
   SherpaOnnxSpokenLanguageIdentificationResult *r =
       new SherpaOnnxSpokenLanguageIdentificationResult;
-  r->lang = c_lang;
+  r->lang = CopyString(lang);
   return r;
 }
 
@@ -2428,11 +2488,7 @@ const char *SherpaOnnxSpeakerEmbeddingManagerSearch(
     return nullptr;
   }
 
-  char *name = new char[r.size() + 1];
-  std::copy(r.begin(), r.end(), name);
-  name[r.size()] = '\0';
-
-  return name;
+  return CopyString(r);
 }
 
 void SherpaOnnxSpeakerEmbeddingManagerFreeSearch(const char *name) {
@@ -2455,11 +2511,7 @@ SherpaOnnxSpeakerEmbeddingManagerGetBestMatches(
   for (int i = 0; i < matches.size(); ++i) {
     resultMatches[i].score = matches[i].score;
 
-    char *name = new char[matches[i].name.size() + 1];
-    std::copy(matches[i].name.begin(), matches[i].name.end(), name);
-    name[matches[i].name.size()] = '\0';
-
-    resultMatches[i].name = name;
+    resultMatches[i].name = CopyString(matches[i].name);
   }
 
   auto *result = new SherpaOnnxSpeakerEmbeddingManagerBestMatchesResult();
@@ -2512,9 +2564,7 @@ const char *const *SherpaOnnxSpeakerEmbeddingManagerGetAllSpeakers(
 
   int32_t i = 0;
   for (const auto &name : all_speakers) {
-    p[i] = new char[name.size() + 1];
-    std::copy(name.begin(), name.end(), p[i]);
-    p[i][name.size()] = '\0';
+    p[i] = CopyString(name);
 
     i += 1;
   }
@@ -2624,11 +2674,7 @@ const SherpaOnnxAudioEvent *const *SherpaOnnxAudioTaggingCompute(
   for (const auto &e : events) {
     SherpaOnnxAudioEvent *p = new SherpaOnnxAudioEvent;
 
-    char *name = new char[e.name.size() + 1];
-    std::copy(e.name.begin(), e.name.end(), name);
-    name[e.name.size()] = 0;
-
-    p->name = name;
+    p->name = CopyString(e.name);
 
     p->index = e.index;
     p->prob = e.prob;
@@ -2718,11 +2764,7 @@ const char *SherpaOfflinePunctuationAddPunct(
   if (!punct || !text) return nullptr;
   std::string text_with_punct = punct->impl->AddPunctuation(text);
 
-  char *ans = new char[text_with_punct.size() + 1];
-  std::copy(text_with_punct.begin(), text_with_punct.end(), ans);
-  ans[text_with_punct.size()] = 0;
-
-  return ans;
+  return CopyString(text_with_punct);
 }
 
 void SherpaOfflinePunctuationFreeText(const char *text) {
@@ -2797,10 +2839,7 @@ const char *SherpaOnnxOnlinePunctuationAddPunct(
 
   try {
     std::string s = punctuation->impl->AddPunctuationWithCase(text);
-    char *p = new char[s.size() + 1];
-    std::copy(s.begin(), s.end(), p);
-    p[s.size()] = '\0';
-    return p;
+    return CopyString(s);
   } catch (const std::exception &e) {
     SHERPA_ONNX_LOGE("Failed to add punctuation: %s", e.what());
     return nullptr;
@@ -2924,6 +2963,12 @@ static sherpa_onnx::OfflineSpeechDenoiserConfig GetOfflineSpeechDenoiserConfig(
   c.model.dpdfnet.model = SHERPA_ONNX_OR(config->model.dpdfnet.model, "");
   c.model.dpdfnet.attenuation_limit_db =
       config->model.dpdfnet.attenuation_limit_db;
+  c.model.voxlock.enroll_model =
+      SHERPA_ONNX_OR(config->model.voxlock.enroll_model, "");
+  c.model.voxlock.chunk_model =
+      SHERPA_ONNX_OR(config->model.voxlock.chunk_model, "");
+  c.model.voxlock.voice_sample =
+      SHERPA_ONNX_OR(config->model.voxlock.voice_sample, "");
 
   if (c.model.debug) {
 #if __OHOS__
@@ -2975,6 +3020,24 @@ int32_t SherpaOnnxOfflineSpeechDenoiserGetSampleRate(
   }
 
   return sd->impl->GetSampleRate();
+}
+
+int32_t SherpaOnnxOfflineSpeechDenoiserSetVoiceSample(
+    const SherpaOnnxOfflineSpeechDenoiser *sd, const float *samples, int32_t n,
+    int32_t sample_rate) {
+  if (sd == nullptr || sd->impl == nullptr) {
+    return -1;
+  }
+  if (samples == nullptr && n > 0) {
+    return -1;
+  }
+
+  try {
+    return sd->impl->SetVoiceSample(samples, n, sample_rate) ? 0 : -1;
+  } catch (const std::exception &e) {
+    SHERPA_ONNX_LOGE("Failed to set voice sample: %s", e.what());
+    return -1;
+  }
 }
 
 const SherpaOnnxDenoisedAudio *SherpaOnnxOfflineSpeechDenoiserRun(
@@ -3072,15 +3135,19 @@ int32_t SherpaOnnxOfflineSourceSeparationGetNumberOfStems(
   return ss ? ss->impl->GetNumberOfStems() : 0;
 }
 
-const SherpaOnnxSourceSeparationOutput *
-SherpaOnnxOfflineSourceSeparationProcess(
+static const SherpaOnnxSourceSeparationOutput *ProcessOfflineSourceSeparation(
     const SherpaOnnxOfflineSourceSeparation *ss, const float *const *samples,
-    int32_t num_channels, int32_t num_samples, int32_t sample_rate) {
+    int32_t num_channels, int32_t num_samples, int32_t sample_rate,
+    sherpa_onnx::OfflineSourceSeparationProgressCallback callback, void *arg) {
   if (ss == nullptr) {
     return nullptr;
   }
 
   if (samples == nullptr) {
+    return nullptr;
+  }
+
+  if (num_samples <= 0) {
     return nullptr;
   }
 
@@ -3091,7 +3158,7 @@ SherpaOnnxOfflineSourceSeparationProcess(
     input.samples.data[i].assign(samples[i], samples[i] + num_samples);
   }
 
-  auto output = ss->impl->Process(input);
+  auto output = ss->impl->Process(input, std::move(callback), arg);
 
   auto *ans = new SherpaOnnxSourceSeparationOutput;
   ans->sample_rate = output.sample_rate;
@@ -3114,6 +3181,42 @@ SherpaOnnxOfflineSourceSeparationProcess(
   ans->stems = stems;
 
   return ans;
+}
+
+const SherpaOnnxSourceSeparationOutput *
+SherpaOnnxOfflineSourceSeparationProcess(
+    const SherpaOnnxOfflineSourceSeparation *ss, const float *const *samples,
+    int32_t num_channels, int32_t num_samples, int32_t sample_rate) {
+  return ProcessOfflineSourceSeparation(ss, samples, num_channels, num_samples,
+                                        sample_rate, nullptr, nullptr);
+}
+
+const SherpaOnnxSourceSeparationOutput *
+SherpaOnnxOfflineSourceSeparationProcessWithCallback(
+    const SherpaOnnxOfflineSourceSeparation *ss, const float *const *samples,
+    int32_t num_channels, int32_t num_samples, int32_t sample_rate,
+    SherpaOnnxOfflineSourceSeparationProgressCallback callback, void *arg) {
+  return ProcessOfflineSourceSeparation(ss, samples, num_channels, num_samples,
+                                        sample_rate, callback, arg);
+}
+
+const SherpaOnnxSourceSeparationOutput *
+SherpaOnnxOfflineSourceSeparationProcessWithCallbackNoArg(
+    const SherpaOnnxOfflineSourceSeparation *ss, const float *const *samples,
+    int32_t num_channels, int32_t num_samples, int32_t sample_rate,
+    SherpaOnnxOfflineSourceSeparationProgressCallbackNoArg callback) {
+  if (callback == nullptr) {
+    return ProcessOfflineSourceSeparation(
+        ss, samples, num_channels, num_samples, sample_rate, nullptr, nullptr);
+  }
+
+  auto wrapper = [callback](int32_t num_processed_chunks,
+                            int32_t num_total_chunks, void *) {
+    return callback(num_processed_chunks, num_total_chunks);
+  };
+
+  return ProcessOfflineSourceSeparation(ss, samples, num_channels, num_samples,
+                                        sample_rate, wrapper, nullptr);
 }
 
 void SherpaOnnxDestroySourceSeparationOutput(
@@ -3141,6 +3244,12 @@ static sherpa_onnx::OnlineSpeechDenoiserConfig GetOnlineSpeechDenoiserConfig(
   c.model.debug = config->model.debug;
   c.model.provider = SHERPA_ONNX_OR(config->model.provider, "cpu");
   c.model.dpdfnet.model = SHERPA_ONNX_OR(config->model.dpdfnet.model, "");
+  c.model.voxlock.enroll_model =
+      SHERPA_ONNX_OR(config->model.voxlock.enroll_model, "");
+  c.model.voxlock.chunk_model =
+      SHERPA_ONNX_OR(config->model.voxlock.chunk_model, "");
+  c.model.voxlock.voice_sample =
+      SHERPA_ONNX_OR(config->model.voxlock.voice_sample, "");
 
   if (c.model.debug) {
 #if __OHOS__
@@ -3243,6 +3352,24 @@ void SherpaOnnxOnlineSpeechDenoiserReset(
   }
 
   sd->impl->Reset();
+}
+
+int32_t SherpaOnnxOnlineSpeechDenoiserSetVoiceSample(
+    const SherpaOnnxOnlineSpeechDenoiser *sd, const float *samples, int32_t n,
+    int32_t sample_rate) {
+  if (sd == nullptr || sd->impl == nullptr) {
+    return -1;
+  }
+  if (samples == nullptr && n > 0) {
+    return -1;
+  }
+
+  try {
+    return sd->impl->SetVoiceSample(samples, n, sample_rate) ? 0 : -1;
+  } catch (const std::exception &e) {
+    SHERPA_ONNX_LOGE("Failed to set voice sample: %s", e.what());
+    return -1;
+  }
 }
 
 #if SHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION == 1
@@ -3446,6 +3573,49 @@ SherpaOnnxOfflineSpeakerDiarizationProcessWithCallbackNoArg(
 
   return ans;
 }
+
+const SherpaOnnxOfflineStream *
+SherpaOnnxOfflineSpeakerDiarizationCreateOfflineStream(
+    const SherpaOnnxOfflineSpeakerDiarization *sd) {
+  if (!sd) return nullptr;
+  return new SherpaOnnxOfflineStream(sd->impl->CreateStream());
+}
+
+const SherpaOnnxOfflineSpeakerDiarizationResult *
+SherpaOnnxOfflineSpeakerDiarizationProcessStream(
+    const SherpaOnnxOfflineSpeakerDiarization *sd,
+    const SherpaOnnxOfflineStream *stream) {
+  return SherpaOnnxOfflineSpeakerDiarizationProcessStreamWithCallback(
+      sd, stream, nullptr, nullptr);
+}
+
+const SherpaOnnxOfflineSpeakerDiarizationResult *
+SherpaOnnxOfflineSpeakerDiarizationProcessStreamWithCallback(
+    const SherpaOnnxOfflineSpeakerDiarization *sd,
+    const SherpaOnnxOfflineStream *stream,
+    SherpaOnnxOfflineSpeakerDiarizationProgressCallback callback, void *arg) {
+  if (!sd || !stream) return nullptr;
+  return new SherpaOnnxOfflineSpeakerDiarizationResult{
+      sd->impl->Process(stream->impl.get(), callback, arg)};
+}
+
+const SherpaOnnxOfflineSpeakerDiarizationResult *
+SherpaOnnxOfflineSpeakerDiarizationProcessStreamWithCallbackNoArg(
+    const SherpaOnnxOfflineSpeakerDiarization *sd,
+    const SherpaOnnxOfflineStream *stream,
+    SherpaOnnxOfflineSpeakerDiarizationProgressCallbackNoArg callback) {
+  if (!callback) {
+    return SherpaOnnxOfflineSpeakerDiarizationProcessStream(sd, stream);
+  }
+  if (!sd || !stream) return nullptr;
+
+  auto wrapper = [callback](int32_t num_processed_chunks,
+                            int32_t num_total_chunks, void *) {
+    return callback(num_processed_chunks, num_total_chunks);
+  };
+  return new SherpaOnnxOfflineSpeakerDiarizationResult{
+      sd->impl->Process(stream->impl.get(), wrapper)};
+}
 #else
 
 const SherpaOnnxOfflineSpeakerDiarization *
@@ -3527,6 +3697,43 @@ const SherpaOnnxOfflineSpeakerDiarizationResult *
 SherpaOnnxOfflineSpeakerDiarizationProcessWithCallbackNoArg(
     const SherpaOnnxOfflineSpeakerDiarization *sd, const float *samples,
     int32_t n,
+    SherpaOnnxOfflineSpeakerDiarizationProgressCallbackNoArg callback) {
+  SHERPA_ONNX_LOGE(
+      "Speaker diarization is not enabled. Please rebuild sherpa-onnx");
+  return nullptr;
+}
+
+const SherpaOnnxOfflineStream *
+SherpaOnnxOfflineSpeakerDiarizationCreateOfflineStream(
+    const SherpaOnnxOfflineSpeakerDiarization *sd) {
+  SHERPA_ONNX_LOGE(
+      "Speaker diarization is not enabled. Please rebuild sherpa-onnx");
+  return nullptr;
+}
+
+const SherpaOnnxOfflineSpeakerDiarizationResult *
+SherpaOnnxOfflineSpeakerDiarizationProcessStream(
+    const SherpaOnnxOfflineSpeakerDiarization *sd,
+    const SherpaOnnxOfflineStream *stream) {
+  SHERPA_ONNX_LOGE(
+      "Speaker diarization is not enabled. Please rebuild sherpa-onnx");
+  return nullptr;
+}
+
+const SherpaOnnxOfflineSpeakerDiarizationResult *
+SherpaOnnxOfflineSpeakerDiarizationProcessStreamWithCallback(
+    const SherpaOnnxOfflineSpeakerDiarization *sd,
+    const SherpaOnnxOfflineStream *stream,
+    SherpaOnnxOfflineSpeakerDiarizationProgressCallback callback, void *arg) {
+  SHERPA_ONNX_LOGE(
+      "Speaker diarization is not enabled. Please rebuild sherpa-onnx");
+  return nullptr;
+}
+
+const SherpaOnnxOfflineSpeakerDiarizationResult *
+SherpaOnnxOfflineSpeakerDiarizationProcessStreamWithCallbackNoArg(
+    const SherpaOnnxOfflineSpeakerDiarization *sd,
+    const SherpaOnnxOfflineStream *stream,
     SherpaOnnxOfflineSpeakerDiarizationProgressCallbackNoArg callback) {
   SHERPA_ONNX_LOGE(
       "Speaker diarization is not enabled. Please rebuild sherpa-onnx");
@@ -3936,14 +4143,184 @@ const char *SherpaOfflineDiacritizationAddDiacritics(
   if (!diacrt || !text) return nullptr;
   std::string text_with_diacritics = diacrt->impl->AddDiacritics(text);
 
-  char *ans = new char[text_with_diacritics.size() + 1];
-  std::copy(text_with_diacritics.begin(), text_with_diacritics.end(), ans);
-  ans[text_with_diacritics.size()] = 0;
-
-  return ans;
+  return CopyString(text_with_diacritics);
 }
 
 void SherpaOfflineDiacritizationFreeText(const char *text) {
   if (!text) return;
   delete[] text;
 }
+
+// ============================================================
+// For forced alignment
+// ============================================================
+
+struct SherpaOnnxForcedAligner {
+  std::unique_ptr<sherpa_onnx::ForcedAligner> impl;
+};
+
+static sherpa_onnx::ForcedAlignerConfig GetForcedAlignerConfig(
+    const SherpaOnnxForcedAlignerConfig *config) {
+  sherpa_onnx::ForcedAlignerConfig ans;
+
+  ans.model_dir = SHERPA_ONNX_OR(config->model_dir, "");
+  ans.lexicon = SHERPA_ONNX_OR(config->lexicon, "");
+  ans.options.beam = SHERPA_ONNX_OR(config->options.beam, 10.0f);
+  ans.options.retry_beam = SHERPA_ONNX_OR(config->options.retry_beam, 40.0f);
+  ans.options.transition_scale =
+      SHERPA_ONNX_OR(config->options.transition_scale, 1.0f);
+  ans.options.self_loop_scale =
+      SHERPA_ONNX_OR(config->options.self_loop_scale, 0.1f);
+  ans.options.acoustic_scale =
+      SHERPA_ONNX_OR(config->options.acoustic_scale, 0.1f);
+  ans.debug = config->debug;
+
+  return ans;
+}
+
+SherpaOnnxForcedAligner *SherpaOnnxCreateForcedAligner(
+    const SherpaOnnxForcedAlignerConfig *config) {
+  if (!config || !config->model_dir || !config->lexicon) {
+    SHERPA_ONNX_LOGE("Please set the model_dir and lexicon fields!");
+    return nullptr;
+  }
+
+  sherpa_onnx::ForcedAlignerConfig c = GetForcedAlignerConfig(config);
+  if (!c.Validate()) {
+    SHERPA_ONNX_LOGE("Errors found in config!");
+    return nullptr;
+  }
+
+  SherpaOnnxForcedAligner *ans = new SherpaOnnxForcedAligner;
+  try {
+    ans->impl = std::make_unique<sherpa_onnx::ForcedAligner>(c);
+  } catch (const std::exception &e) {
+    SHERPA_ONNX_LOGE("Failed to create ForcedAligner: %s", e.what());
+    delete ans;
+    return nullptr;
+  }
+
+  return ans;
+}
+
+void SherpaOnnxDestroyForcedAligner(const SherpaOnnxForcedAligner *aligner) {
+  delete aligner;
+}
+
+SherpaOnnxOfflineStream *SherpaOnnxForcedAlignerCreateStream(
+    const SherpaOnnxForcedAligner *aligner) {
+  if (!aligner || !aligner->impl) {
+    SHERPA_ONNX_LOGE("aligner is null!");
+    return nullptr;
+  }
+
+  return new SherpaOnnxOfflineStream(aligner->impl->CreateStream());
+}
+
+const SherpaOnnxForcedAlignmentResult *SherpaOnnxForcedAlignerCompute(
+    const SherpaOnnxForcedAligner *aligner,
+    const SherpaOnnxOfflineStream *stream, const char *text) {
+  if (!aligner || !aligner->impl) {
+    SHERPA_ONNX_LOGE("aligner is null!");
+    return nullptr;
+  }
+  if (!stream || !stream->impl) {
+    SHERPA_ONNX_LOGE("stream is null!");
+    return nullptr;
+  }
+  if (!text) {
+    SHERPA_ONNX_LOGE("text is null!");
+    return nullptr;
+  }
+
+  sherpa_onnx::ForcedAlignmentResult result;
+  try {
+    result = aligner->impl->Compute(stream->impl.get(), text);
+  } catch (const std::exception &e) {
+    SHERPA_ONNX_LOGE("Forced alignment failed: %s", e.what());
+    return nullptr;
+  }
+
+  SherpaOnnxForcedAlignmentResult *ans = new SherpaOnnxForcedAlignmentResult;
+
+  ans->duration = result.duration;
+  // Keep the textgrid empty when there are no tiers; ToTextGrid() emits a
+  // TextGrid header even for an empty result.
+  if (result.tiers.empty()) {
+    ans->textgrid = CopyString("");
+  } else {
+    ans->textgrid = CopyString(result.ToTextGrid());
+  }
+
+  int32_t n = static_cast<int32_t>(result.tiers.size());
+  SherpaOnnxForcedAlignmentTier *tiers = new SherpaOnnxForcedAlignmentTier[n];
+  for (int32_t i = 0; i != n; ++i) {
+    const sherpa_onnx::AlignmentTier &t = result.tiers[i];
+    tiers[i].name = CopyString(t.name);
+
+    int32_t m = static_cast<int32_t>(t.intervals.size());
+    SherpaOnnxForcedAlignmentInterval *intervals =
+        new SherpaOnnxForcedAlignmentInterval[m];
+    for (int32_t k = 0; k != m; ++k) {
+      intervals[k].start = t.intervals[k].start;
+      intervals[k].end = t.intervals[k].end;
+      intervals[k].text = CopyString(t.intervals[k].text);
+    }
+    tiers[i].intervals = intervals;
+    tiers[i].num_intervals = m;
+  }
+  ans->tiers = tiers;
+  ans->num_tiers = n;
+
+  return ans;
+}
+
+void SherpaOnnxDestroyForcedAlignmentResult(
+    const SherpaOnnxForcedAlignmentResult *result) {
+  if (!result) return;
+
+  delete[] result->textgrid;
+
+  for (int32_t i = 0; i != result->num_tiers; ++i) {
+    const SherpaOnnxForcedAlignmentTier &t = result->tiers[i];
+    delete[] t.name;
+    for (int32_t k = 0; k != t.num_intervals; ++k) {
+      delete[] t.intervals[k].text;
+    }
+    delete[] t.intervals;
+  }
+  delete[] result->tiers;
+
+  delete result;
+}
+
+#if __OHOS__
+SherpaOnnxForcedAligner *SherpaOnnxCreateForcedAlignerOHOS(
+    const SherpaOnnxForcedAlignerConfig *config, NativeResourceManager *mgr) {
+  if (mgr == nullptr) {
+    return SherpaOnnxCreateForcedAligner(config);
+  }
+
+  if (!config || !config->model_dir || !config->lexicon) {
+    SHERPA_ONNX_LOGE("Please set the model_dir and lexicon fields!");
+    return nullptr;
+  }
+
+  sherpa_onnx::ForcedAlignerConfig c = GetForcedAlignerConfig(config);
+  if (!c.Validate(mgr)) {
+    SHERPA_ONNX_LOGE("Errors found in config!");
+    return nullptr;
+  }
+
+  SherpaOnnxForcedAligner *ans = new SherpaOnnxForcedAligner;
+  try {
+    ans->impl = std::make_unique<sherpa_onnx::ForcedAligner>(mgr, c);
+  } catch (const std::exception &e) {
+    SHERPA_ONNX_LOGE("Failed to create ForcedAligner: %{public}s", e.what());
+    delete ans;
+    return nullptr;
+  }
+
+  return ans;
+}
+#endif
