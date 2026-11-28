@@ -1,0 +1,301 @@
+name: Win7 x64 ORT and Sherpa runtime
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/cherry-win7-x64-runtime.yml
+      - scripts/cherry-win7-runtime/**
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the verified Win7 x64 runtimes to this fork (default branch only)"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/cherry-win7-x64-runtime.yml
+      - scripts/cherry-win7-runtime/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cherry-win7-runtime-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/cherry-win7-runtime
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.20.0'
+      - name: Test Win7 release decisions
+        run: node --test scripts/cherry-win7-runtime/release-plan.test.mjs
+      - name: Determine whether a Win7 runtime version changed
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_PUBLISH: ${{ inputs.publish }}
+        run: node scripts/cherry-win7-runtime/release-plan.mjs
+
+  build-and-test:
+    needs: release-plan
+    runs-on: windows-2022
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.config.outputs.tag }}
+      ort_archive: ${{ steps.config.outputs.ort_archive }}
+      sherpa_archive: ${{ steps.config.outputs.sherpa_archive }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CHERRY_ONNXRUNTIME_BINDING_PATH: ${{ github.workspace }}\runtime-ort\onnxruntime_binding.node
+      CHERRY_SHERPA_ONNX_BINDING_PATH: ${{ github.workspace }}\runtime-sherpa\sherpa-onnx.node
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the pinned Win7 runtime configuration
+        id: config
+        run: |
+          $taskConfig = Get-Content scripts/cherry-win7-runtime/runtime.json -Raw | ConvertFrom-Json
+          "ORT_VERSION=$($taskConfig.ortVersion)" >> $env:GITHUB_ENV
+          "ORT_STATIC_LIB_SHA256=$($taskConfig.ortStaticLibSha256)" >> $env:GITHUB_ENV
+          "ORT_NODE_VERSION=$($taskConfig.onnxruntimeNodeVersion)" >> $env:GITHUB_ENV
+          "ORT_NODE_SHA256=$($taskConfig.onnxruntimeNodeSha256)" >> $env:GITHUB_ENV
+          "SHERPA_VERSION=$($taskConfig.sherpaVersion)" >> $env:GITHUB_ENV
+          "SHERPA_WIN_X64_SHA256=$($taskConfig.sherpaWinX64Sha256)" >> $env:GITHUB_ENV
+          "YY_THUNKS_VERSION=$($taskConfig.yyThunksVersion)" >> $env:GITHUB_ENV
+          "YY_THUNKS_SHA256=$($taskConfig.yyThunksSha256)" >> $env:GITHUB_ENV
+          "ELECTRON_VERSION=$($taskConfig.electronVersion)" >> $env:GITHUB_ENV
+          "tag=win7-runtime-v$($taskConfig.ortVersion)-sherpa-$($taskConfig.sherpaVersion)-r$($taskConfig.runtimeRevision)" >> $env:GITHUB_OUTPUT
+          "ort_archive=onnxruntime-node-$($taskConfig.onnxruntimeNodeVersion)-win7-x64.tgz" >> $env:GITHUB_OUTPUT
+          "sherpa_archive=sherpa-onnx-$($taskConfig.sherpaVersion)-win7-x64.tgz" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.20.0'
+          architecture: x64
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Verify native tools
+        run: |
+          node -e "if(process.platform!=='win32'||process.arch!=='x64')throw Error('Win64 Node required');process.stdout.write(JSON.stringify(process.versions))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python --version
+          Get-Command cl, link | Format-List Name, Source
+      - name: Download and verify pinned inputs
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory inputs, yy-thunks, ort-static, ort-node-pkg, sherpa-win-x64-pkg | Out-Null
+
+          $downloads = @(
+            @{ Url = "https://github.com/Chuyu-Team/YY-Thunks/releases/download/v$env:YY_THUNKS_VERSION/YY-Thunks-Objs.zip"; File = "inputs/YY-Thunks-Objs.zip"; Sha = $env:YY_THUNKS_SHA256 },
+            @{ Url = "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v$env:ORT_VERSION/onnxruntime-win-x64-static_lib-MT-Release-$env:ORT_VERSION.tar.bz2"; File = "inputs/ort-static.tar.bz2"; Sha = $env:ORT_STATIC_LIB_SHA256 },
+            @{ Url = "https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-$env:ORT_NODE_VERSION.tgz"; File = "inputs/onnxruntime-node.tgz"; Sha = $env:ORT_NODE_SHA256 },
+            @{ Url = "https://registry.npmjs.org/sherpa-onnx-win-x64/-/sherpa-onnx-win-x64-$env:SHERPA_VERSION.tgz"; File = "inputs/sherpa-win-x64.tgz"; Sha = $env:SHERPA_WIN_X64_SHA256 }
+          )
+
+          foreach ($item in $downloads) {
+            curl.exe -fSL --retry 3 --retry-delay 5 $item.Url -o $item.File
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $actual = (Get-FileHash $item.File -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $item.Sha) {
+              throw "Checksum mismatch for $($item.File): expected $($item.Sha), got $actual"
+            }
+          }
+
+          Expand-Archive inputs/YY-Thunks-Objs.zip -DestinationPath yy-thunks
+          tar -xjf inputs/ort-static.tar.bz2 -C ort-static --strip-components 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -xzf inputs/onnxruntime-node.tgz -C ort-node-pkg --strip-components 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -xzf inputs/sherpa-win-x64.tgz -C sherpa-win-x64-pkg --strip-components 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Link CPU-only Win7 onnxruntime.dll with YY-Thunks
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory build | Out-Null
+          $msvcLink = (Get-Command link | Where-Object { $_.Source -like '*MSVC*' } | Select-Object -First 1).Source
+          if (-not $msvcLink) { throw 'MSVC link.exe not found on PATH' }
+
+          & cl.exe /nologo /c /O2 /MT /Iort-static\include /Fobuild\dml_stub.obj scripts\cherry-win7-runtime\dml_stub.c
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          & $msvcLink /nologo /DLL `
+            /OUT:build\onnxruntime.dll `
+            /DEF:scripts\cherry-win7-runtime\onnxruntime.def `
+            /SUBSYSTEM:WINDOWS,6.01 `
+            /MACHINE:X64 `
+            /OPT:REF /OPT:ICF /RELEASE `
+            /ENTRY:DllMainCRTStartupForYY_Thunks `
+            /alternatename:YY_ThunksOriginalDllMainCRTStartup=_DllMainCRTStartup `
+            yy-thunks\objs\x64\YY_Thunks_for_Win7.obj `
+            build\dml_stub.obj `
+            ort-static\lib\onnxruntime.lib `
+            kernel32.lib advapi32.lib user32.lib ole32.lib uuid.lib shlwapi.lib dbghelp.lib setupapi.lib dxgi.lib bcrypt.lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Assemble runtimes and inspect Win7 PE compatibility
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory runtime-ort, runtime-sherpa | Out-Null
+
+          Copy-Item ort-node-pkg\bin\napi-v6\win32\x64\onnxruntime_binding.node runtime-ort\
+          Copy-Item build\onnxruntime.dll runtime-ort\
+
+          Copy-Item sherpa-win-x64-pkg\sherpa-onnx.node runtime-sherpa\
+          Copy-Item sherpa-win-x64-pkg\sherpa-onnx-c-api.dll runtime-sherpa\
+          Copy-Item sherpa-win-x64-pkg\onnxruntime_providers_shared.dll runtime-sherpa\
+          Copy-Item build\onnxruntime.dll runtime-sherpa\
+          Copy-Item LICENSE runtime-sherpa\LICENSE
+
+          $buildInfo = @{
+            ortVersion = $env:ORT_VERSION
+            onnxruntimeNodeVersion = $env:ORT_NODE_VERSION
+            sherpaVersion = $env:SHERPA_VERSION
+            yyThunksVersion = $env:YY_THUNKS_VERSION
+            platform = 'win32-x64-win7'
+            crt = 'MT'
+            subsystem = '6.01'
+            buildCommit = '${{ github.sha }}'
+            buildRun = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+          } | ConvertTo-Json
+          $buildInfo | Set-Content runtime-ort/build-info.json
+          $buildInfo | Set-Content runtime-sherpa/build-info.json
+
+          python scripts/cherry-win7-runtime/check-win7-pe.py `
+            --strict-mt `
+              runtime-ort/onnxruntime.dll `
+              runtime-sherpa/sherpa-onnx.node `
+              runtime-sherpa/sherpa-onnx-c-api.dll `
+              runtime-sherpa/onnxruntime_providers_shared.dll `
+            --allow-ucrt `
+              runtime-ort/onnxruntime_binding.node
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install patched JS wrappers and Electron
+        run: |
+          npm install --prefix smoke --ignore-scripts --no-audit --no-fund `
+            "onnxruntime-node@$env:ORT_NODE_VERSION" `
+            "sherpa-onnx-node@$env:SHERPA_VERSION" `
+            "electron@$env:ELECTRON_VERSION"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git apply --unidiff-zero --directory=smoke/node_modules/onnxruntime-node "scripts/cherry-win7-runtime/onnxruntime-loader.patch"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git apply --unidiff-zero --directory=smoke/node_modules/sherpa-onnx-node "scripts/cherry-runtime/sherpa-loader.patch"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node smoke/node_modules/electron/install.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/cache@v6
+        with:
+          path: .native-models
+          key: sherpa-win7-models-${{ hashFiles('scripts/cherry-runtime/models.json') }}
+      - name: Download and verify the pinned smoke models
+        run: |
+          node scripts/cherry-runtime/download-models.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run native Node smoke checks (ORT + Sherpa)
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\runtime-sherpa;$env:GITHUB_WORKSPACE\runtime-ort;$env:PATH"
+          node scripts/cherry-win7-runtime/smoke.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run Electron utility-process smoke checks (ORT + Sherpa)
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\runtime-sherpa;$env:GITHUB_WORKSPACE\runtime-ort;$env:PATH"
+          $taskElectron = node -p "require('./smoke/node_modules/electron')"
+          New-Item -ItemType Directory -Force runtime-report | Out-Null
+          $taskProcess = Start-Process -FilePath $taskElectron `
+            -ArgumentList scripts/cherry-win7-runtime/electron.cjs `
+            -WorkingDirectory $env:GITHUB_WORKSPACE `
+            -Wait -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput runtime-report/electron-stdout.log `
+            -RedirectStandardError runtime-report/electron-stderr.log
+          Get-Content runtime-report/electron-stdout.log
+          Get-Content runtime-report/electron-stderr.log
+          if ($taskProcess.ExitCode) { exit $taskProcess.ExitCode }
+          $taskResult = Get-Content runtime-report/electron-result.json -Raw | ConvertFrom-Json
+          if ($taskResult.host -ne 'electron' -or $taskResult.arch -ne 'x64') {
+            throw 'Electron inference result missing'
+          }
+      - name: Package the verified Win7 runtimes
+        env:
+          ORT_ARCHIVE: ${{ steps.config.outputs.ort_archive }}
+          SHERPA_ARCHIVE: ${{ steps.config.outputs.sherpa_archive }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory stage-ort/runtime, stage-sherpa/runtime, dist | Out-Null
+
+          Copy-Item runtime-ort\* stage-ort\runtime\
+          tar -czf "dist/$env:ORT_ARCHIVE" -C stage-ort runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $ortHash = (Get-FileHash "dist/$env:ORT_ARCHIVE" -Algorithm SHA256).Hash.ToLower()
+          "$ortHash  $env:ORT_ARCHIVE`n" | Set-Content "dist/$env:ORT_ARCHIVE.sha256" -NoNewline
+
+          Copy-Item runtime-sherpa\* stage-sherpa\runtime\
+          tar -czf "dist/$env:SHERPA_ARCHIVE" -C stage-sherpa runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sherpaHash = (Get-FileHash "dist/$env:SHERPA_ARCHIVE" -Algorithm SHA256).Hash.ToLower()
+          "$sherpaHash  $env:SHERPA_ARCHIVE`n" | Set-Content "dist/$env:SHERPA_ARCHIVE.sha256" -NoNewline
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cherry-win7-x64-runtime
+          path: |
+            dist/
+            runtime-report/
+          if-no-files-found: warn
+
+  publish:
+    needs: [release-plan, build-and-test]
+    if: needs.release-plan.outputs.publish == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.repository == 'CherryHQ/sherpa-onnx'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check release credential
+        env:
+          GH_TOKEN: ${{ secrets.SHERPA_RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo '::error::SHERPA_RELEASE_TOKEN is not configured for this repository.'
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: cherry-win7-x64-runtime
+      - name: Publish separately versioned Win7 x64 runtimes
+        env:
+          GH_TOKEN: ${{ secrets.SHERPA_RELEASE_TOKEN }}
+          REPO: ${{ github.repository }}
+          BUILD_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.build-and-test.outputs.tag }}
+          ORT_ARCHIVE: ${{ needs.build-and-test.outputs.ort_archive }}
+          SHERPA_ARCHIVE: ${{ needs.build-and-test.outputs.sherpa_archive }}
+          BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$REPO/git/ref/tags/$RELEASE_TAG" > existing-tag.json 2> tag-error.log; then
+            echo "Tag $RELEASE_TAG already exists; leaving it unchanged."
+            exit 0
+          elif ! grep -q 'HTTP 404' tag-error.log; then
+            cat tag-error.log >&2
+            exit 1
+          fi
+          (cd dist && sha256sum --check "$ORT_ARCHIVE.sha256" && sha256sum --check "$SHERPA_ARCHIVE.sha256")
+          gh api --method POST "repos/$REPO/git/refs" -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$BUILD_SHA"
+          printf 'Windows 7 x64 CPU-only ONNX Runtime (YY-Thunks + /MT) and Sherpa ONNX runtimes.\nNode and Electron utility-process PE, ORT, and Sherpa ASR/TTS smoke tests passed.\n\nBuild: %s\n' "$BUILD_URL" > runtime-notes.md
+          gh release create "$RELEASE_TAG" \
+            "dist/$ORT_ARCHIVE" "dist/$ORT_ARCHIVE.sha256" \
+            "dist/$SHERPA_ARCHIVE" "dist/$SHERPA_ARCHIVE.sha256" \
+            --repo "$REPO" --verify-tag --latest=false \
+            --title "$RELEASE_TAG" --notes-file runtime-notes.md

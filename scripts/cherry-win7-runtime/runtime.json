@@ -1,0 +1,12 @@
+{
+  "ortVersion": "1.28.2",
+  "ortStaticLibSha256": "77c6cc2a419828f450a570851d7d6d2385523c411dbe858f841a4c7338a78881",
+  "onnxruntimeNodeVersion": "1.25.1",
+  "onnxruntimeNodeSha256": "582c44aac00414a5580fe9dcbebcb12c8bf1cc703ab3507203455db842e168f9",
+  "sherpaVersion": "2.0.3",
+  "sherpaWinX64Sha256": "a965ef89c99381d99e0ae45e94021df6e2bd4db47f5cf97914dbde2507f32191",
+  "yyThunksVersion": "1.2.3",
+  "yyThunksSha256": "4dc68ec8784e0afed7284e4393aec672873608161c3a5ae52faf618875d95b81",
+  "runtimeRevision": 1,
+  "electronVersion": "45.2.2"
+}

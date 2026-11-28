@@ -1,0 +1,5 @@
+LIBRARY onnxruntime
+EXPORTS
+  OrtGetApiBase @1
+  OrtSessionOptionsAppendExecutionProvider_CPU @2
+  OrtSessionOptionsAppendExecutionProvider_DML @4
